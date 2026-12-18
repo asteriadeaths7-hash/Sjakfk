@@ -12,9 +12,44 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
-      - name: Zip dosyasını aç
-        run: unzip -o kadim-gucler.zip -d project
+      - name: Zip dosyasını bul ve aç
+        run: |
+          best=""
+          bestt=-1
+          while IFS= read -r -d '' z; do
+            list=$(unzip -l "$z" 2>/dev/null || true)
+            if ! grep -qE '(^| |/)build\.gradle$' <<< "$list"; then
+              continue
+            fi
+            t=$(git log -1 --format=%ct -- "$z" 2>/dev/null || true)
+            t=${t:-0}
+            if [ "$t" -ge "$bestt" ]; then
+              best="$z"
+              bestt="$t"
+            fi
+          done < <(find . -maxdepth 3 -iname '*.zip' -not -path './project/*' -print0)
+
+          if [ -z "$best" ]; then
+            echo "HATA: Depoda build.gradle içeren bir .zip bulunamadı. Depodaki dosyalar:"
+            find . -maxdepth 3 -not -path './.git/*' | head -50
+            exit 1
+          fi
+          echo "Kullanılan zip: $best"
+          unzip -o "$best" -d project
+          if [ ! -f project/build.gradle ]; then
+            f=$(find project -maxdepth 3 -name build.gradle | head -n 1)
+            if [ -n "$f" ]; then
+              cp -r "$(dirname "$f")"/. project/
+            fi
+          fi
+          if [ ! -f project/build.gradle ]; then
+            echo "HATA: build.gradle bulunamadı"
+            exit 1
+          fi
+          ls project
 
       - uses: actions/setup-java@v4
         with:
@@ -41,4 +76,3 @@ jobs:
           tag_name: derleme-${{ github.run_number }}
           name: Kadim Güçler derleme ${{ github.run_number }}
           files: project/build/libs/*.jar
-          
